@@ -6,7 +6,7 @@ import {
 } from '@nimiplatform/app-shell';
 import type {
   NimiAppIntegrationProvider,
-  NimiIntegrationOperation,
+  NimiIntegrationProviderOperation,
 } from '@nimiplatform/sdk/app';
 import { getLanguageById } from '../lute/starterData';
 import { loadLuteState } from '../lute/storage';
@@ -80,7 +80,7 @@ const LIST_LEARNING_TERMS_OUTPUT_SCHEMA = JSON.stringify({
   required: ['languageId', 'languageName', 'activeBookTitle', 'terms'],
 });
 
-export const LUTE_VOCABULARY_OPERATIONS: readonly NimiIntegrationOperation[] = Object.freeze([
+export const LUTE_VOCABULARY_OPERATIONS: readonly NimiIntegrationProviderOperation[] = Object.freeze([
   {
     name: LUTE_LIST_LEARNING_TERMS_OP,
     displayName: 'List active graded-reading vocabulary',
