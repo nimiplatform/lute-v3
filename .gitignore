@@ -148,3 +148,13 @@ dmypy.json
 cython_debug/
 
 .DS_Store
+
+# Nimi / Vite / Node frontend build outputs
+node_modules/
+dist/
+dist-web/
+**/.vite/
+*.nimiapp
+.nimi/local/
+coverage/
+

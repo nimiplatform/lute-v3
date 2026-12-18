@@ -1,0 +1,58 @@
+schema_version: 2
+app_id: io.github.nimiplatform.lute-v3
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - managed-web
+  - web
+locales:
+  en:
+    display_name: LUTE v3
+    summary: Learn foreign languages through graded reading with color-coded vocabulary mastery tracking, multi-word phrases, Anki/CSV export, and an optional AI Reading Coach.
+  zh:
+    display_name: LUTE v3
+    summary: 通过分级精读学习外语的词汇追踪阅读器，支持掌握度分色高亮、短语标词、Anki/CSV 导出以及可选的 AI 阅读教练。
+surface_tone: auto
+access_mode: guest-preview
+public_slug: lute-v3
+routing_mode: spa
+app_access:
+  - runtime.consume
+ai_slots:
+  - slot_id: coach
+    capability_contract: text.generate
+    label: AI Reading Coach
+    description: Context-aware word glossing, grammar notes, and i+1 comprehensible-input graded story generation from your learning vocabulary.
+    required: true
+  - slot_id: speech
+    capability_contract: audio.synthesize
+    label: Sentence Read-Aloud
+    description: Optional AI audio synthesis for reading active sentences and passages aloud.
+    required: false
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4440
+  web:
+    command: pnpm run dev:web
+    local_port: 4440
+metadata:
+  icon: assets/icon.png
+  homepage_url: https://github.com/nimiplatform/lute-v3
+  support_url: https://github.com/nimiplatform/lute-v3/issues

@@ -7,9 +7,13 @@
 [![Discord Server](https://badgen.net/badge/icon/discord?icon=discord&label)](https://discord.gg/CzFUQP5m8u)
 
 
-This repo contains the source code for Lute (Learning Using Texts) v3, a Python/Flask tool for learning foreign languages through reading.
+This repo contains the Nimi App adaptation of **LUTE (Learning Using Texts) v3**, originally created as a Python/Flask tool for learning foreign languages through graded reading with color-coded vocabulary mastery tracking.
 
-To learn more about Lute v3, or to install it for your own use and study, please see the [Lute v3 manual](https://luteorg.github.io/lute-manual/).
+- **Upstream repository:** [LuteOrg/lute-v3](https://github.com/LuteOrg/lute-v3) (MIT License)
+- **Upstream baseline commit:** `933d0840aede93b3999e6017ba7f5eba5e41206d`
+- **Nimi adaptation (`nimi` branch):** Local-first React + Vite + TypeScript reader (`managed-web` + `web` carriers, dev port `4440`) with `localStorage` persistence, Anki TSV/CSV/JSON export, multi-word phrase highlighting, starter graded stories (Spanish, French, German, Japanese, English), and an optional Nimi Runtime **AI Reading Coach** (`coach` text generation + optional `speech` read-aloud).
+
+To learn more about Lute v3, or to install the original Python server, please see the [Lute v3 manual](https://luteorg.github.io/lute-manual/).
 
 ![Lute v3 demo](https://luteorg.github.io/lute-manual/assets/intro.gif)
 

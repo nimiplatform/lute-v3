@@ -1,0 +1,45 @@
+{
+  "name": "lute-v3",
+  "version": "3.10.3",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "LUTE v3 (Learning Using Texts) — Multi-language graded reading & color-coded vocabulary mastery tracker adapted for Nimi.",
+  "scripts": {
+    "dev": "nimi-app dev --shell electron",
+    "dev:renderer": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4440 --strictPort",
+    "dev:web": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4440 --strictPort",
+    "build": "vite build --base=./",
+    "build:web": "vite build --mode web --base=/",
+    "test": "vitest run",
+    "test:app": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "sync": "nimi-app sync",
+    "check": "nimi-app check",
+    "pack": "nimi-app pack",
+    "dev:shell": "nimi-app dev"
+  },
+  "dependencies": {
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "@nimiplatform/sdk": "^0.26.0",
+    "@nimiplatform/app-shell": "^0.26.0"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.1.0",
+    "@testing-library/user-event": "^14.5.2",
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^25.0.1",
+    "typescript": "^5.7.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.1.1",
+    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/nimi-coding": "^0.7.1"
+  },
+  "packageManager": "pnpm@10.34.9"
+}
