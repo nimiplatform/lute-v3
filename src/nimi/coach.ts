@@ -488,7 +488,7 @@ export async function synthesizeAndPlaySentenceAudio(input: {
         type: 'speech-synthesize',
         text: cleaned.slice(0, 800),
         language: input.language.bcp47,
-        audioFormat: 'mp3',
+        audioFormat: 'wav',
         emotion: '',
         voiceRef: voiceId ? { type: 'preset', id: voiceId } : null,
         timingMode: 'none',
