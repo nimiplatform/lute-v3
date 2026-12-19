@@ -336,6 +336,7 @@ export class LuteBackend {
     search: string,
     request: Request,
     forwardedOrigin: string,
+    cookieHeaderOverride?: string,
   ): Promise<Response> {
     const { port } = await this.ready;
     const signal = AbortSignal.any([request.signal, this.lifetime.signal]);
@@ -352,6 +353,9 @@ export class LuteBackend {
       if (value) {
         headers.set(name, value);
       }
+    }
+    if (cookieHeaderOverride) {
+      headers.set('cookie', cookieHeaderOverride);
     }
     headers.set('x-nimi-host-key', this.hostKey);
     headers.set('x-forwarded-host', parsedOrigin.host);
