@@ -1,34 +1,39 @@
 # LUTE v3 — Learning Using Texts
 
-LUTE v3 helps you acquire foreign languages through immersive graded reading. Every word and phrase in your text is color-coded by your personal mastery level—from **Unknown (0)** and **New (1)** through **Learning (2–4)** to **Well Known (5 / Known)**—so you can read at your own pace and watch your known-word percentage climb across every book.
+LUTE v3 helps you acquire foreign languages through immersive graded reading. Powered by the real upstream **LUTE v3** Python Flask, SQLAlchemy, and SQLite engine inside a local Nimi desktop window, every word and multi-word phrase in your books is color-coded by your personal mastery level—from **Unknown (0)** and **New (1)** through **Learning (2–4)** to **Well Known (5 / Wkn)**.
 
 ## First Steps
 
-1. **Start reading immediately** — LUTE v3 opens offline with starter graded stories in Spanish, French, German, Japanese, and English. No sign-in is required to read or track vocabulary.
-2. **Click any word to inspect and grade it** — Select a highlighted word to open the Term Inspector on the right. Add a translation, pronunciation or romanization, root/parent lemma, tags, or notes, and assign a mastery status (`1`–`5`, `Known`, or `Ignore`) using the status buttons or keyboard shortcuts `1`–`5`. Every occurrence of that term across your library updates instantly.
-3. **Highlight multi-word phrases** — Hold `Shift` and click a second word in the same paragraph to save an idiom or multi-word expression as a single tracked term.
-4. **Add your own texts & export decks** — Open **Library** to paste any article, story, or `.txt` file, or open **Vocabulary** to filter your deck and export to Anki TSV, CSV, or JSON backup.
+1. **Start reading immediately** — LUTE v3 runs locally offline with no sign-in required. On first launch it initializes its SQLite database (`lute.db`) with upstream starter languages and sample texts, including an interactive Tutorial book.
+2. **Import books & web pages** — Open **Books → Create new Book** to paste text or import `.txt`, `.epub`, `.pdf`, `.srt`, or `.vtt` files (with optional synced book audio), or use **Import web page**.
+3. **Track words & multi-word phrases** — Click any highlighted word while reading to edit its translation, pronunciation, parent lemma, tags, and mastery status (`1`–`5`, `Wkn`, or `Ign`). Drag across adjacent words to create multi-word expressions. Every occurrence across your library updates automatically.
+4. **Manage decks & export** — Open **Terms** to filter, bulk-edit, or export your vocabulary to CSV or Anki.
 
-## Optional AI Reading Coach (Nimi Runtime)
+## On-Demand AI Reading Tutor (Nimi Runtime)
 
-Open **AI Reading Coach** in the top bar whenever you want on-demand AI assistance through your connected Nimi PC:
+Click **AI Tutor** (`Alt+T`) in the bottom-right corner whenever you want AI assistance through your connected Nimi PC:
 
-- **Context Gloss & Grammar (`coach` slot)** — Explains the selected word or phrase in the exact sentence and paragraph you are reading (natural translation, conjugation, root lemma, idioms) and lets you save the gloss straight to that term in one click.
-- **Generate i+1 Graded Story (`coach` slot)** — Reads your active language's known and learning (status 1–3) vocabulary to write a comprehensible-input short story tailored to your level, ready to add directly to your library.
-- **Sentence Read-Aloud (`speech` slot, optional)** — Synthesizes natural spoken audio for the active sentence or passage when a speech model is configured in Nimi Center.
+- **Explain Term & Etymology (`tutor` slot, required for AI)** — Reads your active LUTE v3 book page, selected word or phrase, and live SQLite gloss to explain contextual meaning, pronunciation, root lemma/etymology, and grammar—with one-click **Save Gloss to LUTE DB** to persist the gloss straight back into `lute.db`.
+- **Sentence Grammar & Usage Examples (`tutor` slot)** — Breaks down complex clauses in the active sentence or provides level-appropriate usage examples.
+- **Read Aloud (`tts` slot, optional)** — Synthesizes spoken audio for the active sentence or term when a speech synthesis model is configured in Nimi Center.
 
-If Nimi is not connected or a model slot is not configured yet, clicking an AI action opens Nimi Center to guide setup while leaving all your local books and vocabulary untouched.
+If Nimi is not connected or a slot is not configured yet, triggering an AI action opens Nimi Center to guide setup while leaving your local LUTE v3 library untouched.
 
-## Data & Privacy
+## Cross-App Vocabulary Integration
 
-- All books, reading progress, and vocabulary terms are stored locally in your browser's `localStorage` on this device.
-- Use **Vocabulary → Export JSON Backup** or **Export Anki TSV / CSV** at any time to back up or transfer your library.
-- Only the selected word, surrounding context sentence/paragraph, or vocabulary list you explicitly send to **AI Reading Coach** is transmitted to your configured Nimi Runtime model.
+LUTE v3 registers the `io.github.nimiplatform.lute-v3.vocabulary.v1` integration provider (`vocabulary.list_learning_terms`) while connected to Nimi Home. Approved partner apps such as **Qwerty Learner** can import your live learning vocabulary directly from `lute.db` for typing and recall practice.
+
+## Data & Storage
+
+- All languages, books, pages, sentences, vocabulary terms, reading statistics, and settings are stored locally in SQLite inside your Nimi host profile (`Electron userData/lute-data/lute.db`).
+- Automatic and manual database backups, uploaded book audio, term images, and custom CSS themes are stored under `Electron userData/lute-data/` and never write outside the Nimi profile.
+- Only the selected term, context sentence, active page excerpt, or recent learning terms you explicitly send through **AI Reading Tutor** are transmitted to your configured Nimi Runtime model.
 
 ## Limitations
 
-- This standalone desktop and web reader runs entirely client-side without requiring Python, Flask, or SQLite; built-in tokenization covers space-delimited languages and Japanese (`Intl.Segmenter` with fallback segmentation) rather than server-side MeCab/Natto plugins.
-- External dictionary lookup buttons open public web dictionaries in a new tab when you are online.
+- LUTE v3 runs as a native desktop app with an embedded local Python 3.12 + Flask + Waitress + SQLite engine.
+- Japanese morphological parsing with MeCab (`natto-py`) is optional and only enabled if MeCab is installed on your machine; all space-delimited and character-parsed languages work out of the box.
+- External online dictionaries and webpage imports require internet access.
 
 ## Help & Upstream Project
 

@@ -1,59 +1,90 @@
 schema_version: 2
-app_id: io.github.nimiplatform.lute-v3
-profile: standalone
 manifest_role: submitted-input
+profile: standalone
+app_id: io.github.nimiplatform.lute-v3
+public_slug: lute-v3
 carriers:
-  - managed-web
-  - web
+  - native
+surface_tone: auto
+access_mode: guest-preview
 locales:
   en:
     display_name: LUTE v3
-    summary: Learn foreign languages through graded reading with color-coded vocabulary mastery tracking, multi-word phrases, Anki/CSV export, and an optional AI Reading Coach.
+    summary: Local-first foreign language graded reader and vocabulary trainer powered by upstream LUTE v3 Python Flask + SQLite, with cross-app vocabulary sharing and an on-demand Nimi AI Reading Tutor.
   zh:
     display_name: LUTE v3
-    summary: 通过分级精读学习外语的词汇追踪阅读器，支持掌握度分色高亮、短语标词、Anki/CSV 导出以及可选的 AI 阅读教练。
-surface_tone: auto
-access_mode: guest-preview
-public_slug: lute-v3
-routing_mode: spa
+    summary: 本地优先的外语分级精读与词汇掌握追踪器，内置原版 LUTE v3 Python Flask 与 SQLite 引擎，支持跨应用生词本集成与按需 Nimi AI 阅读导师。
 app_access:
   - runtime.consume
   - integration.provide
 ai_slots:
-  - slot_id: coach
+  - slot_id: tutor
     capability_contract: text.generate
-    label: AI Reading Coach
-    description: Context-aware word glossing, grammar notes, and i+1 comprehensible-input graded story generation from your learning vocabulary.
+    label: AI Reading Tutor
+    description: In-context grammar, etymology, translation, and usage explanations grounded in your active LUTE v3 book page and SQLite vocabulary terms.
     required: true
-  - slot_id: speech
+  - slot_id: tts
     capability_contract: audio.synthesize
-    label: Sentence Read-Aloud
-    description: Optional AI audio synthesis for reading active sentences and passages aloud.
+    label: Read Aloud (TTS)
+    description: Optional AI speech synthesis for reading selected sentences and terms aloud.
     required: false
-remote_access:
-  mode: direct
 storage_policy:
-  kind: nimi-mediated-default
-build:
-  output_dir: dist/renderer
-  build_command: pnpm run build
-  test_command: pnpm run test:app
-  targets:
-    desktop-universal:
-      payload_path: dist/renderer
-      runtime_entry: payload/index.html
-      build_command: pnpm run build
-    web:
-      payload_path: dist-web
-      runtime_entry: payload/index.html
-      build_command: pnpm run build:web
+  kind: app-owned-os-storage
+  os_storage_disclosure:
+    - path_pattern: Electron userData within the Nimi host profile (lute-data/lute.db)
+      purpose: Local SQLite LUTE v3 database storing languages, books, pages, parsed sentences, vocabulary terms, mastery levels, tags, reading statistics, and user settings
+      expected_size_band: A few MB to hundreds of MB depending on library size and reading history
+    - path_pattern: Electron userData within the Nimi host profile (lute-data/backups/, lute-data/useraudio/, lute-data/userimages/, lute-data/userthemes/)
+      purpose: Local LUTE v3 database backups, imported book audio files, term images, and custom CSS themes
+      expected_size_band: A few MB to several GB depending on imported book audio and backups
 local_development:
   electron:
     renderer_origin: http://127.0.0.1:4440
-  web:
-    command: pnpm run dev:web
-    local_port: 4440
+    host_source_directory: src-electron
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build:electron:production
+  test_command: pnpm run test:app
+  targets:
+    windows-x86_64:
+      payload_path: dist-electron-package/lute-v3-nimi-shell-win32-x64
+      runtime_entry: payload/lute-v3-nimi-shell.exe
+      build_command: pnpm run build:electron:production
+    macos-aarch64:
+      payload_path: dist-electron-package/lute-v3-nimi-shell-darwin-arm64
+      runtime_entry: payload/lute-v3-nimi-shell.app/Contents/MacOS/lute-v3-nimi-shell
+      build_command: pnpm run build:electron:production
+safety_profile:
+  intended_audience: general
+  content_descriptors: []
+  ai:
+    direct_interaction: true
+    interaction_notice: present
+    risk_features: []
+    subject_notice: not-applicable
+    outputs:
+      - modality: text
+        exposure: in-app-only
+        publication_control: not-applicable
+        in_product_notice: present
+        export_visible_marking: not-applicable
+        machine_readable_marking: absent
+      - modality: audio
+        exposure: in-app-only
+        publication_control: not-applicable
+        in_product_notice: present
+        export_visible_marking: not-applicable
+        machine_readable_marking: absent
+  data_practices:
+    publisher_direct_external_network: false
+    telemetry: []
+    third_party_account: none
+    user_content_sharing: none
+    commercial_features: []
+    sensitive_data_categories: []
+  high_impact_decision_uses: []
 metadata:
   icon: assets/icon.png
+  author: Jeff Zohrab and Lute contributors; Nimi adaptation contributors
   homepage_url: https://github.com/nimiplatform/lute-v3
   support_url: https://github.com/nimiplatform/lute-v3/issues

@@ -7,13 +7,13 @@
 [![Discord Server](https://badgen.net/badge/icon/discord?icon=discord&label)](https://discord.gg/CzFUQP5m8u)
 
 
-This repo contains the Nimi App adaptation of **LUTE (Learning Using Texts) v3**, originally created as a Python/Flask tool for learning foreign languages through graded reading with color-coded vocabulary mastery tracking.
+This repo contains the Nimi native Electron adaptation of **LUTE (Learning Using Texts) v3**, running the real upstream Python/Flask + SQLAlchemy + SQLite + Waitress graded reading and vocabulary engine.
 
 - **Upstream repository:** [LuteOrg/lute-v3](https://github.com/LuteOrg/lute-v3) (MIT License)
 - **Upstream baseline commit:** `933d0840aede93b3999e6017ba7f5eba5e41206d`
-- **Nimi adaptation (`nimi` branch):** Local-first React + Vite + TypeScript reader (`managed-web` + `web` carriers, dev port `4440`) with `localStorage` persistence, Anki TSV/CSV/JSON export, multi-word phrase highlighting, starter graded stories (Spanish, French, German, Japanese, English), and an optional Nimi Runtime **AI Reading Coach** (`coach` text generation + optional `speech` read-aloud).
+- **Nimi adaptation (`nimi` branch):** Native Electron host (`carriers: [native]`, `src-electron/`) managing an isolated CPython 3.12 `.venv` running upstream `lute` + Waitress WSGI + SQLite (`userData/lute-data/lute.db`), paired with a non-intrusive on-demand Nimi **AI Reading Tutor** overlay (`tutor` text generation + optional `tts` audio synthesis) and live SQLite `integration.provide` (`io.github.nimiplatform.lute-v3.vocabulary.v1`) for partner apps such as Qwerty Learner.
 
-To learn more about Lute v3, or to install the original Python server, please see the [Lute v3 manual](https://luteorg.github.io/lute-manual/).
+To learn more about Lute v3, or to install the original Python server directly, please see the [Lute v3 manual](https://luteorg.github.io/lute-manual/).
 
 ![Lute v3 demo](https://luteorg.github.io/lute-manual/assets/intro.gif)
 

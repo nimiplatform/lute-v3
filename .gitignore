@@ -149,12 +149,15 @@ cython_debug/
 
 .DS_Store
 
-# Nimi / Vite / Node frontend build outputs
+# Nimi / Electron / Node build outputs
 node_modules/
 dist/
 dist-web/
+dist-electron/
+dist-electron-package/
 **/.vite/
 *.nimiapp
 .nimi/local/
 coverage/
+
 

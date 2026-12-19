@@ -4,42 +4,52 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "LUTE v3 (Learning Using Texts) — Multi-language graded reading & color-coded vocabulary mastery tracker adapted for Nimi.",
+  "author": "Jeff Zohrab and Lute contributors; Nimi adaptation contributors",
+  "description": "LUTE v3 (Learning Using Texts) — Real upstream Python Flask + SQLAlchemy + SQLite graded reading & vocabulary mastery tracker packaged as a Nimi native Electron app with cross-app vocabulary integration and an on-demand AI Reading Tutor.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nimiplatform/lute-v3.git"
+  },
+  "bugs": {
+    "url": "https://github.com/nimiplatform/lute-v3/issues"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24.24.0 <25.0.0"
+  },
+  "main": "dist-electron/main.js",
   "scripts": {
     "dev": "nimi-app dev --shell electron",
-    "dev:renderer": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4440 --strictPort",
-    "dev:web": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4440 --strictPort",
-    "build": "vite build --base=./",
-    "build:web": "vite build --mode web --base=/",
-    "test": "vitest run",
-    "test:app": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "dev:shell": "nimi-app dev",
+    "dev:electron": "nimi-app dev --shell electron",
+    "dev:renderer": "node scripts/dev-renderer.mjs",
+    "build": "node scripts/build-overlay.mjs",
+    "build:lute-runtime": "node scripts/prepare-lute-runtime.mjs",
+    "build:electron": "tsc -p tsconfig.electron.json && node scripts/bundle-electron-preload.mjs && node scripts/prepare-lute-runtime.mjs",
+    "build:electron:production": "node scripts/clean-electron-production.mjs && corepack pnpm run build && corepack pnpm run build:electron && node scripts/package-electron-production.mjs",
+    "typecheck": "tsc -p tsconfig.electron.json --noEmit && tsc -p tsconfig.nimi.json --noEmit",
+    "test": "vitest run --config vitest.config.ts",
+    "test:app": "vitest run --config vitest.config.ts",
     "sync": "nimi-app sync",
     "check": "nimi-app check",
     "pack": "nimi-app pack",
-    "dev:shell": "nimi-app dev"
+    "postinstall": "install-electron --no"
   },
   "dependencies": {
-    "lucide-react": "^0.469.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "@nimiplatform/sdk": "^0.26.0",
-    "@nimiplatform/app-shell": "^0.26.0"
+    "@nimiplatform/app-shell": "^0.26.0",
+    "@nimiplatform/kit": "^0.26.0",
+    "@nimiplatform/sdk": "^0.26.0"
   },
   "devDependencies": {
-    "@testing-library/jest-dom": "^6.6.3",
-    "@testing-library/react": "^16.1.0",
-    "@testing-library/user-event": "^14.5.2",
-    "@types/node": "^22.10.0",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "^4.3.4",
-    "jsdom": "^25.0.1",
-    "typescript": "^5.7.3",
-    "vite": "^6.4.6",
-    "vitest": "^3.1.1",
+    "@electron/packager": "^20.3.0",
     "@nimiplatform/app-tools": "^0.17.0",
-    "@nimiplatform/nimi-coding": "^0.7.1"
-  },
-  "packageManager": "pnpm@10.34.9"
+    "@nimiplatform/nimi-coding": "0.7.1",
+    "@types/node": "^24.19.2",
+    "electron": "45.7.0",
+    "esbuild": "^0.28.2",
+    "pngjs": "^7.0.0",
+    "typescript": "^5.9.2",
+    "vitest": "^4.1.12",
+    "yaml": "^2.9.1"
+  }
 }
