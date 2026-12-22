@@ -253,7 +253,12 @@ export async function runReadingTutorStream(options: {
     feature: 'AI Reading Tutor',
     action: 'ai',
     slotId: TUTOR_SLOT_ID,
+    ...(options.signal ? { signal: options.signal } : {}),
   });
+
+  if (options.signal?.aborted) {
+    return { status: 'canceled', text: '' };
+  }
 
   if (isNimiConnectionRequiredResult(runtimeResult)) {
     return { status: 'connection-required', blocked: runtimeResult };
@@ -282,6 +287,11 @@ export async function runReadingTutorStream(options: {
     maxTokens: 1000,
   });
 
+  if (options.signal?.aborted || scope.signal.aborted) {
+    void Promise.resolve(stream.cancel()).catch(() => undefined);
+    return { status: 'canceled', text: '' };
+  }
+
   let accumulated = '';
   let canceled = false;
 
@@ -303,6 +313,10 @@ export async function runReadingTutorStream(options: {
       if (event.type === 'delta') {
         accumulated += event.text;
         options.onDelta?.(accumulated);
+        if (canceled || options.signal?.aborted || scope.signal.aborted) {
+          cancelStream();
+          return { status: 'canceled', text: accumulated };
+        }
       } else if (event.type === 'failed') {
         return {
           status: 'failed',
@@ -409,7 +423,12 @@ export async function synthesizeReadAloud(options: {
     feature: 'Read Aloud',
     action: 'ai',
     slotId: TTS_SLOT_ID,
+    ...(options.signal ? { signal: options.signal } : {}),
   });
+
+  if (options.signal?.aborted) {
+    return { status: 'canceled' };
+  }
 
   if (isNimiConnectionRequiredResult(runtimeResult)) {
     return { status: 'connection-required', blocked: runtimeResult };
@@ -513,8 +532,15 @@ export async function synthesizeReadAloud(options: {
     let mimeType = artifact.mimeType || 'audio/wav';
     if (!bytes || bytes.byteLength === 0) {
       const read = await scope.client.ai.artifacts.read(artifact.artifactId);
+      if (controller.signal.aborted) {
+        return { status: 'canceled' };
+      }
       bytes = read.bytes;
       mimeType = read.mimeType || mimeType;
+    }
+
+    if (controller.signal.aborted) {
+      return { status: 'canceled' };
     }
 
     if (!bytes || bytes.byteLength === 0) {

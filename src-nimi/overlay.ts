@@ -1,3 +1,4 @@
+import { getNimiShell, type NimiShellElement } from '@nimiplatform/app-shell/runtime';
 import {
   fetchLiveLuteContext,
   runReadingTutorStream,
@@ -8,7 +9,7 @@ import {
   type ParsedTutorGloss,
   type TutorMode,
 } from './reading-tutor.js';
-import { initNimiShellForLute } from './shell-bootstrap.js';
+import { attachLuteScopeLifecycle, initNimiShellForLute } from './shell-bootstrap.js';
 
 function isEmbeddedLuteFrame(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -118,7 +119,7 @@ function readActiveLuteDomSelection(): DomReadingSelection {
   };
 }
 
-function mountReadingTutorOverlay(): void {
+function mountReadingTutorOverlay(shell: NimiShellElement | null): void {
   if (document.getElementById('lute-nimi-tutor-root')) {
     return;
   }
@@ -256,6 +257,7 @@ function mountReadingTutorOverlay(): void {
   let latestParsedGloss: ParsedTutorGloss | null = null;
   let activeTutorAbort: AbortController | null = null;
   let activeAudioAbort: AbortController | null = null;
+  let accountEpoch = 0;
 
   const setNotice = (message: string | null, isError = false) => {
     if (!message) {
@@ -371,8 +373,49 @@ function mountReadingTutorOverlay(): void {
     activeTutorAbort?.abort();
   });
 
+  const resetPrivateAiAndTtsState = () => {
+    accountEpoch += 1;
+    activeTutorAbort?.abort();
+    activeTutorAbort = null;
+    activeAudioAbort?.abort();
+    activeAudioAbort = null;
+    stopActiveReadAloud();
+    latestParsedGloss = null;
+    askBtn.disabled = false;
+    stopBtn.hidden = true;
+    speakBtn.textContent = 'Read Aloud';
+    outputBox.textContent = '';
+    outputBox.hidden = true;
+    saveRow.hidden = true;
+    saveStatus.textContent = '';
+    setNotice(null);
+  };
+
+  const detachScopeLifecycle = attachLuteScopeLifecycle(shell ?? document, {
+    getSnapshot: () => getNimiShell(document)?.snapshot ?? shell?.snapshot ?? null,
+    onAccountReset: () => {
+      // Aborts active AI tutor streams and TTS synthesis/playback on revocation/sign-out/account switch
+      // while preserving LUTE v3's local SQLite corpus and vocabulary progress untouched.
+      resetPrivateAiAndTtsState();
+    },
+  });
+
+  window.addEventListener(
+    'pagehide',
+    () => {
+      detachScopeLifecycle();
+      activeTutorAbort?.abort();
+      activeTutorAbort = null;
+      activeAudioAbort?.abort();
+      activeAudioAbort = null;
+      stopActiveReadAloud();
+    },
+    { once: true },
+  );
+
   askBtn.addEventListener('click', async () => {
     if (activeTutorAbort) return;
+    const runEpoch = accountEpoch;
     setNotice(null);
     saveRow.hidden = true;
     saveStatus.textContent = '';
@@ -380,6 +423,9 @@ function mountReadingTutorOverlay(): void {
 
     if (!latestContext) {
       await loadContext(false);
+    }
+    if (runEpoch !== accountEpoch) {
+      return;
     }
 
     const controller = new AbortController();
@@ -397,9 +443,14 @@ function mountReadingTutorOverlay(): void {
         context: latestContext,
         signal: controller.signal,
         onDelta: (text) => {
+          if (runEpoch !== accountEpoch || controller.signal.aborted) return;
           outputBox.textContent = text;
         },
       });
+
+      if (runEpoch !== accountEpoch) {
+        return;
+      }
 
       if (result.status === 'completed') {
         outputBox.textContent = result.text;
@@ -418,11 +469,18 @@ function mountReadingTutorOverlay(): void {
         setNotice(result.message, true);
       }
     } catch (error) {
+      if (runEpoch !== accountEpoch) {
+        return;
+      }
       setNotice(error instanceof Error ? error.message : 'AI request failed.', true);
     } finally {
-      activeTutorAbort = null;
-      askBtn.disabled = false;
-      stopBtn.hidden = true;
+      if (activeTutorAbort === controller) {
+        activeTutorAbort = null;
+      }
+      if (runEpoch === accountEpoch) {
+        askBtn.disabled = false;
+        stopBtn.hidden = true;
+      }
     }
   });
 
@@ -441,6 +499,7 @@ function mountReadingTutorOverlay(): void {
       return;
     }
 
+    const runEpoch = accountEpoch;
     setNotice(null);
     const controller = new AbortController();
     activeAudioAbort = controller;
@@ -453,6 +512,10 @@ function mountReadingTutorOverlay(): void {
         signal: controller.signal,
       });
 
+      if (runEpoch !== accountEpoch || controller.signal.aborted) {
+        return;
+      }
+
       if (result.status === 'connection-required') {
         setNotice(
           'Optional Read Aloud requires a speech synthesis model configured on the "tts" slot in Nimi Center.',
@@ -461,34 +524,47 @@ function mountReadingTutorOverlay(): void {
         setNotice(result.message, true);
       }
     } catch (error) {
+      if (runEpoch !== accountEpoch || controller.signal.aborted) {
+        return;
+      }
       setNotice(error instanceof Error ? error.message : 'Read-aloud failed.', true);
     } finally {
-      activeAudioAbort = null;
-      speakBtn.textContent = 'Read Aloud';
+      if (activeAudioAbort === controller) {
+        activeAudioAbort = null;
+      }
+      if (runEpoch === accountEpoch) {
+        speakBtn.textContent = 'Read Aloud';
+      }
     }
   });
 
   saveGlossBtn.addEventListener('click', async () => {
     const termText = termInput.value.trim();
     const langId = latestContext?.activeLanguage?.id;
-    if (!termText || !langId || !latestParsedGloss) return;
+    const gloss = latestParsedGloss;
+    if (!termText || !langId || !gloss) return;
 
+    const runEpoch = accountEpoch;
     saveGlossBtn.disabled = true;
     saveStatus.textContent = 'Saving to lute.db...';
     try {
       const saved = await saveGlossToLute({
         languageId: langId,
         text: termText,
-        translation: latestParsedGloss.translation,
-        ...(latestParsedGloss.pronunciation ? { pronunciation: latestParsedGloss.pronunciation } : {}),
-        ...(latestParsedGloss.parent ? { parent: latestParsedGloss.parent } : {}),
+        translation: gloss.translation,
+        ...(gloss.pronunciation ? { pronunciation: gloss.pronunciation } : {}),
+        ...(gloss.parent ? { parent: gloss.parent } : {}),
       });
-      saveStatus.textContent = `Saved "${saved.text}" (status ${saved.status}) to LUTE SQLite.`;
+      if (runEpoch === accountEpoch) {
+        saveStatus.textContent = `Saved "${saved.text}" (status ${saved.status}) to LUTE SQLite.`;
+      }
       // Notify upstream Lute reading view to refresh term highlights immediately.
       window.postMessage({ event: 'LuteTermFormPosted' }, '*');
       void loadContext(false);
     } catch (error) {
-      saveStatus.textContent = error instanceof Error ? error.message : 'Failed to save gloss.';
+      if (runEpoch === accountEpoch) {
+        saveStatus.textContent = error instanceof Error ? error.message : 'Failed to save gloss.';
+      }
     } finally {
       saveGlossBtn.disabled = false;
     }
@@ -499,8 +575,8 @@ function boot(): void {
   if (isEmbeddedLuteFrame()) {
     return;
   }
-  initNimiShellForLute();
-  mountReadingTutorOverlay();
+  const shell = initNimiShellForLute();
+  mountReadingTutorOverlay(shell);
 }
 
 if (document.readyState === 'loading') {
