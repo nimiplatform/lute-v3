@@ -41,6 +41,9 @@ const FORWARDED_REQUEST_HEADERS = [
   'referer',
 ] as const;
 
+const GRACEFUL_STOP_TIMEOUT_MS = 2_000;
+const FORCE_KILL_WAIT_MS = 1_500;
+
 export function isLuteInternalApiPath(pathname: string): boolean {
   return pathname.startsWith('/_nimi_api/');
 }
@@ -61,33 +64,51 @@ export function buildLuteConfigYaml(dataDir: string): string {
   ].join('\n');
 }
 
-export function resolveLutePythonBinary(appRoot: string, packaged: boolean, explicitBin?: string): string {
+export function resolveLutePythonBinary(
+  appRoot: string,
+  packaged: boolean,
+  explicitBin?: string,
+): string {
+  const win = process.platform === 'win32';
+  const candidateRelPaths = win
+    ? [path.join('python', 'python.exe')]
+    : [path.join('python', 'bin', 'python3.12'), path.join('python', 'bin', 'python3')];
+
+  if (packaged) {
+    const resourcesPath = process.resourcesPath;
+    if (!resourcesPath) {
+      throw new Error('Packaged portable LUTE v3 Python runtime requires Electron process.resourcesPath.');
+    }
+    for (const rel of candidateRelPaths) {
+      const packagedPython = path.join(resourcesPath, 'lute-runtime', rel);
+      if (existsSync(packagedPython)) {
+        return packagedPython;
+      }
+    }
+    throw new Error(
+      `Packaged portable LUTE v3 Python runtime not found under ${path.join(resourcesPath, 'lute-runtime', 'python')}.`,
+    );
+  }
+
   if (explicitBin && existsSync(explicitBin)) {
     return explicitBin;
   }
-  const envBin = process.env.LUTE_VENV_PYTHON?.trim();
+
+  const envBin = process.env.LUTE_PYTHON_RUNTIME_BIN?.trim() || process.env.LUTE_VENV_PYTHON?.trim();
   if (envBin && existsSync(envBin)) {
     return envBin;
   }
 
-  const venvRel = process.platform === 'win32'
-    ? path.join('.venv', 'Scripts', 'python.exe')
-    : path.join('.venv', 'bin', 'python');
-
-  if (packaged) {
-    const packagedPython = path.join(process.resourcesPath, 'lute-runtime', venvRel);
-    if (existsSync(packagedPython)) {
-      return packagedPython;
+  const stagedRoot = path.join(appRoot, '.nimi', 'local', 'lute-runtime');
+  for (const rel of candidateRelPaths) {
+    const stagedPython = path.join(stagedRoot, rel);
+    if (existsSync(stagedPython)) {
+      return stagedPython;
     }
   }
 
-  const localVenvPython = path.join(appRoot, venvRel);
-  if (existsSync(localVenvPython)) {
-    return localVenvPython;
-  }
-
   throw new Error(
-    `LUTE v3 Python virtual environment not found at ${localVenvPython}. Run "pnpm run build:lute-runtime" first.`,
+    `Portable LUTE v3 Python runtime not found under ${path.join(stagedRoot, 'python')}. Run "pnpm run build:lute-runtime" first.`,
   );
 }
 
@@ -98,11 +119,13 @@ export function resolveLuteServerScript(appRoot: string, packaged: boolean): str
   return path.join(appRoot, 'src-electron', 'lute_nimi_server.py');
 }
 
-export function resolveLuteWorkingDir(appRoot: string, packaged: boolean): string {
-  if (packaged) {
-    return path.join(process.resourcesPath, 'lute-runtime');
-  }
-  return appRoot;
+export function resolveLutePackageInitPath(pythonBin: string): string {
+  const win = process.platform === 'win32';
+  const pythonRoot = win ? path.dirname(pythonBin) : path.resolve(path.dirname(pythonBin), '..');
+  const sitePackages = win
+    ? path.join(pythonRoot, 'Lib', 'site-packages')
+    : path.join(pythonRoot, 'lib', 'python3.12', 'site-packages');
+  return path.join(sitePackages, 'lute', '__init__.py');
 }
 
 async function allocateLoopbackPort(): Promise<number> {
@@ -143,17 +166,85 @@ async function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function waitWithTimeout(promise: Promise<void>, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise.then(() => true),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+      timer.unref?.();
+    }),
+  ]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
+async function forceKillProcessTree(child: ChildProcessWithoutNullStreams): Promise<void> {
+  const pid = child.pid;
+  if (!pid) {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // Already exited.
+    }
+    return;
+  }
+  if (process.platform === 'win32') {
+    await new Promise<void>((resolve) => {
+      const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      killer.once('error', () => {
+        try {
+          child.kill();
+        } catch {
+          // Already exited.
+        }
+        resolve();
+      });
+      killer.once('exit', () => resolve());
+    });
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGTERM');
+  } catch {
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      // Already exited.
+    }
+  }
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 250);
+    timer.unref?.();
+  });
+  if (child.exitCode === null && child.signalCode === null) {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Already exited.
+      }
+    }
+  }
+}
+
 export class LuteBackend {
   private child?: ChildProcessWithoutNullStreams;
+  private exitPromise?: Promise<void>;
   private readonly lifetime = new AbortController();
   private readonly hostKey = randomBytes(32).toString('hex');
   private readonly ready: Promise<LuteReadyState>;
-  private readonly workDir: string;
 
   constructor(private readonly options: LuteBackendOptions) {
-    this.workDir = resolveLuteWorkingDir(options.appRoot, options.packaged);
     this.ready = this.start();
-    this.ready.catch(() => this.stop());
+    this.ready.catch(() => {
+      void this.close();
+    });
   }
 
   getChildPid(): number | undefined {
@@ -185,6 +276,12 @@ export class LuteBackend {
     if (!existsSync(serverScript)) {
       throw new Error(`LUTE v3 server launcher script not found at ${serverScript}.`);
     }
+    const lutePackageInit = resolveLutePackageInitPath(pythonBin);
+    if (!existsSync(lutePackageInit)) {
+      throw new Error(
+        `Bundled LUTE v3 Python package not found inside portable runtime at ${lutePackageInit}. Run "pnpm run build:lute-runtime" first.`,
+      );
+    }
 
     const { dataDir, configPath, dbPath } = await this.prepareDataDir();
     this.lifetime.signal.throwIfAborted();
@@ -193,7 +290,7 @@ export class LuteBackend {
     this.lifetime.signal.throwIfAborted();
 
     const childEnv: NodeJS.ProcessEnv = {
-      PATH: process.env.PATH,
+      PATH: '',
       HOME: process.env.HOME,
       USERPROFILE: process.env.USERPROFILE,
       SYSTEMROOT: process.env.SYSTEMROOT,
@@ -201,26 +298,38 @@ export class LuteBackend {
       TMP: process.env.TMP,
       TMPDIR: process.env.TMPDIR,
       TZ: process.env.TZ,
-      LANG: 'en_US.UTF-8',
-      PYTHONUTF8: '1',
-      PYTHONUNBUFFERED: '1',
+      LANG: process.env.LANG || 'en_US.UTF-8',
+      LC_ALL: process.env.LC_ALL,
       PYTHONNOUSERSITE: '1',
-      PYTHONPATH: this.workDir,
       NO_PROXY: '127.0.0.1,localhost',
       no_proxy: '127.0.0.1,localhost',
       LUTE_NIMI_CONFIG: configPath,
       LUTE_NIMI_PORT: String(port),
       LUTE_NIMI_HOST_KEY: this.hostKey,
       LUTE_NIMI_INJECT_OVERLAY: this.options.injectNimiOverlay === false ? '0' : '1',
+      LUTE_WATCH_STDIN: '1',
     };
 
-    const child = spawn(pythonBin, [serverScript], {
-      cwd: this.workDir,
-      stdio: 'pipe',
-      windowsHide: true,
-      env: childEnv,
-    });
+    const child = spawn(
+      pythonBin,
+      ['-I', '-B', '-X', 'utf8', '-u', serverScript, '--host', '127.0.0.1', '--port', String(port), '--config', configPath],
+      {
+        cwd: dataDir,
+        stdio: 'pipe',
+        windowsHide: true,
+        detached: process.platform !== 'win32',
+        env: childEnv,
+      },
+    );
     this.child = child;
+    this.exitPromise = new Promise<void>((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        resolve();
+        return;
+      }
+      child.once('exit', () => resolve());
+      child.once('error', () => resolve());
+    });
 
     let stderrTail = '';
     child.stderr.on('data', (chunk: Buffer) => {
@@ -399,55 +508,36 @@ export class LuteBackend {
     });
   }
 
-  async close(timeoutMs = 3_000): Promise<void> {
+  async close(timeoutMs = GRACEFUL_STOP_TIMEOUT_MS): Promise<void> {
     if (!this.lifetime.signal.aborted) {
       this.lifetime.abort();
     }
     const child = this.child;
+    const exitPromise = this.exitPromise;
+    this.child = undefined;
+    this.exitPromise = undefined;
     if (!child) {
       return;
     }
-    if (child.exitCode !== null || child.signalCode !== null) {
-      return;
+
+    try {
+      if (!child.stdin.destroyed) {
+        child.stdin.end();
+      }
+    } catch {
+      // Child stdin may already be closed.
     }
 
-    await new Promise<void>((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve();
-      };
-      child.once('exit', done);
-      child.once('error', done);
-
-      const timer = setTimeout(() => {
-        if (child.exitCode === null && child.signalCode === null) {
-          try {
-            child.kill('SIGKILL');
-          } catch {
-            // Ignore already-exited child.
-          }
-        }
-        done();
-      }, timeoutMs);
-      timer.unref();
-
-      try {
-        child.stdin.end();
-      } catch {
-        // Ignore broken pipe.
+    if (child.exitCode === null && child.signalCode === null && exitPromise) {
+      const exitedGracefully = await waitWithTimeout(exitPromise, timeoutMs);
+      if (!exitedGracefully && child.exitCode === null && child.signalCode === null) {
+        await forceKillProcessTree(child);
+        await waitWithTimeout(exitPromise, FORCE_KILL_WAIT_MS);
       }
-      try {
-        child.kill();
-      } catch {
-        done();
-      }
-    });
+    }
   }
 
   stop(): void {
-    void this.close(2_000);
+    void this.close(GRACEFUL_STOP_TIMEOUT_MS);
   }
 }

@@ -50,6 +50,7 @@ const developmentRendererUrl = readDevelopmentRendererUrl();
 const rendererUrl = developmentRendererUrl || productionRendererUrl;
 const allowedRendererUrls = [rendererUrl];
 
+const QUIT_CLEANUP_TIMEOUT_MS = 4_000;
 let resettingRenderer = false;
 let quitting = false;
 let quitCleanupDone = false;
@@ -103,88 +104,16 @@ function resolveStaticFileInside(baseDir: string, urlPathname: string): string |
   }
 }
 
-void app.whenReady().then(async () => {
-  if (process.platform === 'darwin' && !IS_PRODUCTION_BUNDLE && windowIcon) {
-    app.dock?.setIcon(windowIcon);
+function assertSameOriginHostAction(request: Request, rendererOrigin: string): boolean {
+  const origin = request.headers.get('origin');
+  if (origin && origin !== rendererOrigin) {
+    return false;
   }
-
-  backend = new LuteBackend({
-    appRoot,
-    userDataDir: app.getPath('userData'),
-    packaged: IS_PRODUCTION_BUNDLE,
-    injectNimiOverlay: true,
-  });
-  void backend.waitForReady().then(
-    ({ health }) => {
-      process.stdout.write(
-        `[lute-backend] Ready: LUTE v${health.version} (Python ${health.python_version}, SQLite ${health.sqlite_version})\n`,
-      );
-    },
-    (error: unknown) => {
-      process.stderr.write(`[lute-backend] ${error instanceof Error ? error.message : String(error)}\n`);
-    },
-  );
-
-  bridge = registerNimiElectronAppBridge({
-    chromeHost,
-    appId: APP_ID,
-    allowedRendererUrls,
-    assetMediaPlatform: { protocol, webRequest: session.defaultSession.webRequest, webContents },
-    ipcMain,
-    onSessionReady: (services) => {
-      companion?.stop();
-      if (!backend) {
-        return;
-      }
-      const nextCompanion = new VocabularyCompanion(services.integration, backend);
-      companion = nextCompanion;
-      void nextCompanion.serve().catch((error: unknown) => {
-        process.stderr.write(
-          `[lute-vocabulary-companion] ${error instanceof Error ? error.message : 'Unavailable'}\n`,
-        );
-      });
-    },
-    onSessionInvalidated: () => {
-      companion?.stop();
-      companion = undefined;
-      resetAccountScopedRenderer();
-    },
-  });
-
-  const renderer = new URL(rendererUrl);
-  const overlayBaseDir = path.join(appRoot, 'dist', 'renderer');
-
-  protocol.handle(renderer.protocol.slice(0, -1), async (request) => {
-    const url = new URL(request.url);
-    if (url.host !== renderer.host) {
-      return new Response(null, { status: 403 });
-    }
-
-    // Serve on-demand Nimi overlay bundle under /_nimi/*
-    if (url.pathname.startsWith('/_nimi/')) {
-      if (developmentRendererUrl) {
-        return net.fetch(request, { bypassCustomProtocolHandlers: true });
-      }
-      const overlayFile = resolveStaticFileInside(overlayBaseDir, url.pathname);
-      if (overlayFile) {
-        return net.fetch(pathToFileURL(overlayFile).href);
-      }
-      return new Response(null, { status: 404 });
-    }
-
-    if (isLuteInternalApiPath(url.pathname)) {
-      const origin = request.headers.get('origin');
-      if ((origin && origin !== renderer.origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
-        return new Response(null, { status: 403 });
-      }
-    }
-
-    if (!backend) {
-      return Response.json(
-        { error: 'LUTE v3 local Python + SQLite service is not running.' },
-        { status: 503 },
-      );
-    }
+  if (request.headers.get('sec-fetch-site') === 'cross-site') {
+    return false;
+  }
+  return true;
+}
 
 async function buildProtocolCookieHeader(url: string, requestCookie: string | null): Promise<string> {
   const stored = await session.defaultSession.cookies.get({ url });
@@ -267,6 +196,88 @@ async function persistProtocolSetCookies(originUrl: string, headers: Headers): P
   }
 }
 
+void app.whenReady().then(async () => {
+  if (process.platform === 'darwin' && !IS_PRODUCTION_BUNDLE && windowIcon) {
+    app.dock?.setIcon(windowIcon);
+  }
+
+  backend = new LuteBackend({
+    appRoot,
+    userDataDir: app.getPath('userData'),
+    packaged: IS_PRODUCTION_BUNDLE,
+    injectNimiOverlay: true,
+  });
+  void backend.waitForReady().then(
+    ({ health }) => {
+      process.stdout.write(
+        `[lute-backend] Ready: LUTE v${health.version} (Python ${health.python_version}, SQLite ${health.sqlite_version})\n`,
+      );
+    },
+    (error: unknown) => {
+      process.stderr.write(`[lute-backend] ${error instanceof Error ? error.message : String(error)}\n`);
+    },
+  );
+
+  bridge = registerNimiElectronAppBridge({
+    chromeHost,
+    appId: APP_ID,
+    allowedRendererUrls,
+    assetMediaPlatform: { protocol, webRequest: session.defaultSession.webRequest, webContents },
+    ipcMain,
+    onSessionReady: (services) => {
+      companion?.stop();
+      if (!backend) {
+        return;
+      }
+      const nextCompanion = new VocabularyCompanion(services.integration, backend);
+      companion = nextCompanion;
+      void nextCompanion.serve().catch((error: unknown) => {
+        process.stderr.write(
+          `[lute-vocabulary-companion] ${error instanceof Error ? error.message : 'Unavailable'}\n`,
+        );
+      });
+    },
+    onSessionInvalidated: () => {
+      companion?.stop();
+      companion = undefined;
+      resetAccountScopedRenderer();
+    },
+  });
+
+  const renderer = new URL(rendererUrl);
+  const overlayBaseDir = path.join(appRoot, 'dist', 'renderer');
+
+  protocol.handle(renderer.protocol.slice(0, -1), async (request) => {
+    const url = new URL(request.url);
+    if (url.host !== renderer.host) {
+      return new Response(null, { status: 403 });
+    }
+
+    // Serve on-demand Nimi overlay bundle under /_nimi/*
+    if (url.pathname.startsWith('/_nimi/')) {
+      if (developmentRendererUrl) {
+        return net.fetch(request, { bypassCustomProtocolHandlers: true });
+      }
+      const overlayFile = resolveStaticFileInside(overlayBaseDir, url.pathname);
+      if (overlayFile) {
+        return net.fetch(pathToFileURL(overlayFile).href);
+      }
+      return new Response(null, { status: 404 });
+    }
+
+    if (isLuteInternalApiPath(url.pathname)) {
+      if (!assertSameOriginHostAction(request, renderer.origin)) {
+        return new Response(null, { status: 403 });
+      }
+    }
+
+    if (!backend) {
+      return Response.json(
+        { error: 'LUTE v3 local Python + SQLite service is not running.' },
+        { status: 503 },
+      );
+    }
+
     try {
       const cookieHeader = await buildProtocolCookieHeader(request.url, request.headers.get('cookie'));
       const response = await backend.proxyRequest(url.pathname, url.search, request, renderer.origin, cookieHeader || undefined);
@@ -319,8 +330,9 @@ app.on('before-quit', (event) => {
   }
   quitCleanupInFlight = true;
   quitting = true;
-  void (async () => {
-    try {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  void Promise.race([
+    (async () => {
       companion?.stop();
       companion = undefined;
       const activeBackend = backend;
@@ -329,11 +341,16 @@ app.on('before-quit', (event) => {
       const activeBridge = bridge;
       bridge = undefined;
       activeBridge?.unregister();
-    } finally {
-      quitCleanupDone = true;
-      app.quit();
-    }
-  })();
+    })(),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, QUIT_CLEANUP_TIMEOUT_MS);
+      timer.unref?.();
+    }),
+  ]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+    quitCleanupDone = true;
+    app.quit();
+  });
 });
 
 function resetAccountScopedRenderer(): void {

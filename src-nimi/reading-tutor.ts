@@ -246,8 +246,10 @@ export async function runReadingTutorStream(options: {
   readonly context: LuteLiveContext | null;
   readonly onDelta?: (accumulatedText: string) => void;
   readonly signal?: AbortSignal;
+  readonly requireRuntime?: typeof requireNimiRuntime;
 }): Promise<TutorRunResult> {
-  const runtimeResult = await requireNimiRuntime({
+  const requireFn = options.requireRuntime ?? requireNimiRuntime;
+  const runtimeResult = await requireFn({
     feature: 'AI Reading Tutor',
     action: 'ai',
     slotId: TUTOR_SLOT_ID,
@@ -395,13 +397,15 @@ export async function synthesizeReadAloud(options: {
   readonly languageCode?: string;
   readonly signal?: AbortSignal;
   readonly playAudio?: (bytes: Uint8Array, mimeType: string, signal?: AbortSignal) => Promise<void>;
+  readonly requireRuntime?: typeof requireNimiRuntime;
 }): Promise<ReadAloudResult> {
   const cleaned = options.text.trim();
   if (!cleaned) {
     return { status: 'failed', message: 'Enter or select a sentence or word to read aloud.' };
   }
 
-  const runtimeResult = await requireNimiRuntime({
+  const requireFn = options.requireRuntime ?? requireNimiRuntime;
+  const runtimeResult = await requireFn({
     feature: 'Read Aloud',
     action: 'ai',
     slotId: TTS_SLOT_ID,

@@ -9,6 +9,7 @@ Reading Tutor overlay on top-level HTML pages without modifying upstream Lute so
 
 from __future__ import annotations
 
+import argparse
 import hmac
 import logging
 import os
@@ -558,20 +559,37 @@ def register_nimi_hooks(app: Any, host_key: str, inject_overlay: bool) -> None:
 
 
 def main() -> None:
-    config_path = os.environ.get("LUTE_NIMI_CONFIG", "").strip()
+    parser = argparse.ArgumentParser(description="Managed LUTE v3 WSGI server for Nimi.")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=None)
+    parser.add_argument("--config", default=None)
+    args = parser.parse_args()
+
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        _log(f"Refusing non-loopback bind host: {args.host}")
+        sys.exit(2)
+
+    config_path = (args.config or os.environ.get("LUTE_NIMI_CONFIG", "")).strip()
     if not config_path or not os.path.exists(config_path):
-        raise RuntimeError(f"LUTE_NIMI_CONFIG file not found: {config_path}")
+        _log(f"LUTE_NIMI_CONFIG file not found: {config_path}")
+        sys.exit(2)
 
-    port_raw = os.environ.get("LUTE_NIMI_PORT", "").strip()
-    if not port_raw:
-        raise RuntimeError("LUTE_NIMI_PORT is required.")
-    port = int(port_raw)
+    if args.port is not None:
+        port = args.port
+    else:
+        port_raw = os.environ.get("LUTE_NIMI_PORT", "").strip()
+        if not port_raw:
+            _log("LUTE_NIMI_PORT is required.")
+            sys.exit(2)
+        port = int(port_raw)
 
-    host_key = os.environ.get("LUTE_NIMI_HOST_KEY", "").strip()
+    host_key = os.environ.pop("LUTE_NIMI_HOST_KEY", "").strip()
     if not host_key:
-        raise RuntimeError("LUTE_NIMI_HOST_KEY is required.")
+        _log("LUTE_NIMI_HOST_KEY is required.")
+        sys.exit(2)
 
     inject_overlay = os.environ.get("LUTE_NIMI_INJECT_OVERLAY", "1").strip() != "0"
+    watch_stdin = os.environ.get("LUTE_WATCH_STDIN", "1").strip() != "0"
 
     def _handle_signal(_signum, _frame):
         os._exit(0)
@@ -580,15 +598,16 @@ def main() -> None:
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, _handle_signal)
 
-    start_stdin_watchdog()
+    if watch_stdin:
+        start_stdin_watchdog()
 
     app = create_app(config_path, output_func=_log)
     with app.app_context():
         data_initialization(db.session, _log)
     register_nimi_hooks(app, host_key, inject_overlay)
 
-    _log(f"Serving LUTE v{lute.__version__} on http://127.0.0.1:{port}")
-    serve(app, host="127.0.0.1", port=port, threads=8)
+    _log(f"Serving LUTE v{lute.__version__} on http://{args.host}:{port}")
+    serve(app, host=args.host, port=port, threads=8)
 
 
 if __name__ == "__main__":

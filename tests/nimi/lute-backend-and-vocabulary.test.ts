@@ -1,10 +1,20 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { LuteBackend } from '../../src-electron/backend.js';
+import {
+  ensureLuteRuntimePrepared,
+  resolveStagedRuntimePaths,
+  verifyPortablePythonRuntime,
+} from '../../scripts/prepare-lute-runtime.mjs';
+import {
+  LuteBackend,
+  resolveLutePythonBinary,
+  resolveLuteServerScript,
+} from '../../src-electron/backend.js';
 import {
   LUTE_LIST_LEARNING_TERMS_OP,
   LUTE_VOCABULARY_INTEGRATION_ID,
@@ -30,11 +40,13 @@ describe('Real Upstream LUTE v3 Python + SQLite + Waitress Engine & Vocabulary C
   let tempUserDataDir: string;
   let backend: LuteBackend;
   let readyPort: number;
+  let dataDir: string;
   let dbPath: string;
   let spanishLangId: number;
   let createdBookId: number;
 
   beforeAll(async () => {
+    await ensureLuteRuntimePrepared();
     tempUserDataDir = await mkdtemp(path.join(os.tmpdir(), 'lute-v3-nimi-test-'));
     backend = new LuteBackend({
       appRoot,
@@ -44,8 +56,9 @@ describe('Real Upstream LUTE v3 Python + SQLite + Waitress Engine & Vocabulary C
     });
     const state = await backend.waitForReady();
     readyPort = state.port;
+    dataDir = state.dataDir;
     dbPath = state.dbPath;
-  });
+  }, 300_000);
 
   afterAll(async () => {
     if (backend) {
@@ -55,6 +68,81 @@ describe('Real Upstream LUTE v3 Python + SQLite + Waitress Engine & Vocabulary C
       await rm(tempUserDataDir, { recursive: true, force: true }).catch(() => undefined);
     }
   });
+
+  it('packages a genuinely relocatable portable Python runtime with zero host paths, zero bytecode writes, and strict loopback/packaged boundaries', async () => {
+    const { pythonDir, pythonExe } = resolveStagedRuntimePaths(appRoot);
+    const report = verifyPortablePythonRuntime(pythonDir);
+
+    expect(report.ok).toBe(true);
+    expect(report.python).toMatch(/^3\.12\./u);
+    expect(report.lute).toBe('3.10.3');
+    expect(report.language_count).toBeGreaterThanOrEqual(5);
+    expect(path.resolve(report.lute_file).toLowerCase().startsWith(path.resolve(pythonDir).toLowerCase())).toBe(true);
+
+    // Relocate the entire portable Python tree outside the repo and verify scrubbed-env Lute SQLite init + reopen
+    const relocatedBase = await mkdtemp(path.join(os.tmpdir(), 'lute-v3-relocated-runtime-'));
+    try {
+      const relocatedPythonDir = path.join(relocatedBase, 'python');
+      await cp(pythonDir, relocatedPythonDir, { recursive: true, dereference: true });
+      const relocatedReport = verifyPortablePythonRuntime(relocatedPythonDir);
+      expect(relocatedReport.ok).toBe(true);
+      expect(relocatedReport.lute).toBe('3.10.3');
+      expect(
+        path.resolve(relocatedReport.lute_file).toLowerCase().startsWith(path.resolve(relocatedPythonDir).toLowerCase()),
+      ).toBe(true);
+    } finally {
+      await rm(relocatedBase, { recursive: true, force: true }).catch(() => undefined);
+    }
+
+    // Production packaged mode must fail closed to process.resourcesPath and ignore *_PYTHON* env vars & explicitBin
+    const prevRuntimeEnv = process.env.LUTE_PYTHON_RUNTIME_BIN;
+    const prevVenvEnv = process.env.LUTE_VENV_PYTHON;
+    const prevResourcesPath = (process as { resourcesPath?: string }).resourcesPath;
+    const emptyResourcesDir = await mkdtemp(path.join(os.tmpdir(), 'lute-v3-empty-resources-'));
+    try {
+      process.env.LUTE_PYTHON_RUNTIME_BIN = pythonExe;
+      process.env.LUTE_VENV_PYTHON = pythonExe;
+      (process as { resourcesPath?: string }).resourcesPath = emptyResourcesDir;
+      expect(() => resolveLutePythonBinary(appRoot, true, pythonExe)).toThrow(
+        /Packaged portable LUTE v3 Python runtime not found/u,
+      );
+    } finally {
+      if (prevRuntimeEnv === undefined) delete process.env.LUTE_PYTHON_RUNTIME_BIN;
+      else process.env.LUTE_PYTHON_RUNTIME_BIN = prevRuntimeEnv;
+      if (prevVenvEnv === undefined) delete process.env.LUTE_VENV_PYTHON;
+      else process.env.LUTE_VENV_PYTHON = prevVenvEnv;
+      if (prevResourcesPath === undefined) delete (process as { resourcesPath?: string }).resourcesPath;
+      else (process as { resourcesPath?: string }).resourcesPath = prevResourcesPath;
+      await rm(emptyResourcesDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+
+    // Loopback & host-key security boundary checks on lute_nimi_server.py
+    const serverScript = resolveLuteServerScript(appRoot, false);
+    const configPath = path.join(dataDir, 'config.yml');
+    const scrubbedEnv = {
+      PATH: '',
+      PYTHONHOME: '',
+      PYTHONPATH: '',
+      PYTHONNOUSERSITE: '1',
+      ...(process.platform === 'win32' && process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}),
+    };
+
+    const nonLoopback = spawnSync(
+      pythonExe,
+      ['-I', '-B', '-X', 'utf8', serverScript, '--host', '0.0.0.0', '--port', '0', '--config', configPath],
+      { env: { ...scrubbedEnv, LUTE_NIMI_HOST_KEY: 'test-key' }, encoding: 'utf8', windowsHide: true },
+    );
+    expect(nonLoopback.status).toBe(2);
+    expect(nonLoopback.stderr).toMatch(/non-loopback/iu);
+
+    const missingKey = spawnSync(
+      pythonExe,
+      ['-I', '-B', '-X', 'utf8', serverScript, '--host', '127.0.0.1', '--port', '0', '--config', configPath],
+      { env: scrubbedEnv, encoding: 'utf8', windowsHide: true },
+    );
+    expect(missingKey.status).toBe(2);
+    expect(missingKey.stderr).toMatch(/LUTE_NIMI_HOST_KEY/u);
+  }, 120_000);
 
   it('starts real upstream LUTE v3 against isolated DATAPATH, rejects missing host key, and serves real HTML UI', async () => {
     expect(existsSync(dbPath)).toBe(true);
@@ -87,7 +175,7 @@ describe('Real Upstream LUTE v3 Python + SQLite + Waitress Engine & Vocabulary C
     expect(html).toContain('/_nimi/nimi-overlay.js');
     expect(html).toContain('/_nimi/nimi-overlay.css');
 
-    // Confirm real predefined languages loaded from upstream lute/db/language_defs
+    // Confirm real predefined languages loaded from bundled site-packages/lute/db/language_defs
     const ctxResp = await backend.apiRequest('/_nimi_api/context');
     expect(ctxResp.status).toBe(200);
     const ctx = (await ctxResp.json()) as {
@@ -361,7 +449,7 @@ describe('Real Upstream LUTE v3 Python + SQLite + Waitress Engine & Vocabulary C
     expect(unregisterProvider).toHaveBeenCalledWith({ targetRef: 'target:lute-vocab-1' });
   });
 
-  it('persists books and learning terms in lute.db across a full backend restart and kills the worker cleanly', async () => {
+  it('persists books and learning terms in lute.db across a full backend restart, kills the worker cleanly, and leaves zero bytecode cache', async () => {
     const firstPid = backend.getChildPid();
     expect(typeof firstPid).toBe('number');
 
@@ -416,5 +504,10 @@ describe('Real Upstream LUTE v3 Python + SQLite + Waitress Engine & Vocabulary C
     if (typeof restartedPid === 'number') {
       expect(isPidAlive(restartedPid)).toBe(false);
     }
+
+    // Confirm `-I -B` runtime execution wrote ZERO __pycache__ / .pyc / .pyo files into the portable runtime tree
+    const { pythonDir } = resolveStagedRuntimePaths(appRoot);
+    const postRunCheck = verifyPortablePythonRuntime(pythonDir);
+    expect(postRunCheck.ok).toBe(true);
   });
 });

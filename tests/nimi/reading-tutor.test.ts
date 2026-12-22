@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildReadingTutorMessages,
   parseTutorGloss,
+  runReadingTutorStream,
+  synthesizeReadAloud,
   TTS_SLOT_ID,
   TUTOR_SLOT_ID,
   type LuteLiveContext,
@@ -73,5 +75,102 @@ describe('Nimi AI Reading Tutor Helpers', () => {
     expect(parsed.pronunciation).toBe('BWEH-nos DEE-ahs');
     expect(parsed.parent).toBe('día');
     expect(parsed.explanation).toContain('idiomatically');
+  });
+
+  it('fails closed cleanly with connection-required when optional tts slot is unconfigured without blocking reading', async () => {
+    const blockedResult = {
+      ok: false as const,
+      reason: 'slot-unconfigured' as const,
+      reasonCode: 'NIMI_CONNECTION_REQUIRED' as const,
+      prompted: true,
+      slotId: 'tts',
+    };
+    const mockRequireRuntime = vi.fn().mockResolvedValue(blockedResult);
+
+    const result = await synthesizeReadAloud({
+      text: 'Buenos días, amigo.',
+      languageCode: 'es',
+      requireRuntime: mockRequireRuntime as never,
+    });
+
+    expect(mockRequireRuntime).toHaveBeenCalledWith({
+      feature: 'Read Aloud',
+      action: 'ai',
+      slotId: 'tts',
+    });
+    expect(result.status).toBe('connection-required');
+  });
+
+  it('returns connection-required for tutor slot when Nimi Runtime is not connected', async () => {
+    const blockedResult = {
+      ok: false as const,
+      reason: 'disconnected' as const,
+      reasonCode: 'NIMI_CONNECTION_REQUIRED' as const,
+      prompted: true,
+      slotId: 'tutor',
+    };
+    const mockRequireRuntime = vi.fn().mockResolvedValue(blockedResult);
+
+    const result = await runReadingTutorStream({
+      mode: 'explain_term',
+      termText: 'biblioteca',
+      sentence: 'Quiero leer en la biblioteca.',
+      context: sampleContext,
+      requireRuntime: mockRequireRuntime as never,
+    });
+
+    expect(mockRequireRuntime).toHaveBeenCalledWith({
+      feature: 'AI Reading Tutor',
+      action: 'ai',
+      slotId: 'tutor',
+    });
+    expect(result.status).toBe('connection-required');
+  });
+
+  it('submits optional speech-synthesize scenario job on tts slot and plays audio when configured', async () => {
+    const audioBytes = new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0]);
+    const submit = vi.fn().mockResolvedValue({
+      job: {
+        jobId: 'job-tts-1',
+        status: 'completed',
+        artifacts: [{ artifactId: 'art-tts-1', mimeType: 'audio/wav', bytes: audioBytes }],
+      },
+    });
+    const mockRequireRuntime = vi.fn().mockResolvedValue({
+      ok: true,
+      scope: {
+        signal: new AbortController().signal,
+        client: {
+          ai: {
+            scenarioJobs: { submit, subscribe: vi.fn(), cancel: vi.fn() },
+            artifacts: { read: vi.fn() },
+          },
+        },
+      },
+    });
+    const playAudio = vi.fn().mockResolvedValue(undefined);
+
+    const result = await synthesizeReadAloud({
+      text: 'Buenos días, amigo.',
+      languageCode: 'es',
+      playAudio,
+      requireRuntime: mockRequireRuntime as never,
+    });
+
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'speech-synthesize',
+        text: 'Buenos días, amigo.',
+        language: 'es',
+        audioFormat: 'wav',
+      }),
+      { selection: { slotId: 'tts' } },
+    );
+    expect(playAudio).toHaveBeenCalledWith(audioBytes, 'audio/wav', expect.any(AbortSignal));
+    expect(result).toEqual({
+      status: 'played',
+      mimeType: 'audio/wav',
+      byteLength: audioBytes.byteLength,
+    });
   });
 });

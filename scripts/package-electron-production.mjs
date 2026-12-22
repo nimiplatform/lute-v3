@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
 import { prepareElectronIcons } from './app-icons.mjs';
+import { resolveStagedRuntimePaths, verifyPortablePythonRuntime } from './prepare-lute-runtime.mjs';
 import { build } from 'esbuild';
 
 const APP_EXECUTABLE_NAME = 'lute-v3-nimi-shell';
@@ -88,6 +89,26 @@ try {
   await realpath(path.join(rendererDist, '_nimi', 'nimi-overlay.js'));
   await realpath(path.join(appRoot, 'dist-electron', 'preload.cjs'));
 
+  const preloadCheck = await build({
+    entryPoints: [path.join(appRoot, 'src-electron/preload.cts')],
+    outfile: path.join(stagingRoot, 'preload-check.cjs'),
+    bundle: true,
+    platform: 'node',
+    target: 'node22',
+    format: 'cjs',
+    external: ['electron'],
+    metafile: true,
+    write: false,
+    logLevel: 'silent',
+  });
+  for (const output of Object.values(preloadCheck.metafile?.outputs || {})) {
+    for (const imp of output.imports || []) {
+      if (imp.external && imp.path.startsWith('@nimiplatform/')) {
+        throw new Error(`Electron preload bundle must not retain external Nimi import: ${imp.path}`);
+      }
+    }
+  }
+
   await mkdir(path.join(productionSourceRoot, 'dist-electron'), { recursive: true });
   const productionManifest = {
     name: appPackage.name,
@@ -113,32 +134,28 @@ try {
   await mkdir(path.dirname(nativeDestination), { recursive: true });
   await cp(nativePackageRoot, nativeDestination, { recursive: true, dereference: true, force: false });
 
-  // Stage upstream LUTE v3 Python package + launcher + local .venv as extraResource
+  // Stage relocatable standalone LUTE v3 Python runtime (non-editable lute3 wheel + Flask + SQLAlchemy + Waitress)
   const luteRuntimeResource = path.join(stagingRoot, 'lute-runtime');
   await mkdir(luteRuntimeResource, { recursive: true });
   await copyFile(
     path.join(appRoot, 'src-electron', 'lute_nimi_server.py'),
     path.join(luteRuntimeResource, 'lute_nimi_server.py'),
   );
-  await cp(path.join(appRoot, 'lute'), path.join(luteRuntimeResource, 'lute'), {
-    recursive: true,
-    dereference: true,
-    filter: (sourcePath) => {
-      const base = path.basename(sourcePath);
-      if (base === '.git' || base === '.github' || base === '__pycache__' || base.endsWith('.pyc')) return false;
-      return true;
-    },
-  });
-  const venvSource = path.join(appRoot, '.venv');
-  if (!existsSync(venvSource)) {
-    throw new Error('LUTE Python .venv not found. Run pnpm run build:lute-runtime first.');
+
+  const { pythonDir: stagedPythonSrc, pythonExe: stagedPythonExe } = resolveStagedRuntimePaths(appRoot);
+  if (!existsSync(stagedPythonExe)) {
+    throw new Error(
+      `Portable LUTE v3 Python runtime missing at ${stagedPythonSrc}. Run pnpm run build:lute-runtime first.`,
+    );
   }
-  await cp(venvSource, path.join(luteRuntimeResource, '.venv'), {
+  await cp(stagedPythonSrc, path.join(luteRuntimeResource, 'python'), {
     recursive: true,
     dereference: true,
     filter: (sourcePath) => {
       const base = path.basename(sourcePath);
-      if (base === '__pycache__' || base.endsWith('.pyc')) return false;
+      if (base === '__pycache__' || base.endsWith('.pyc') || base.endsWith('.pyo') || base === '.git' || base === '.github') {
+        return false;
+      }
       return true;
     },
   });
@@ -186,6 +203,7 @@ try {
       await writeFile(packagedManifestPath, `${JSON.stringify(packagedManifest, null, 2)}\n`);
     }],
     win32metadata: {
+      ...(appPackage.author ? {} : { CompanyName: APP_PRODUCT_NAME }),
       ProductName: APP_PRODUCT_NAME,
       FileDescription: APP_PRODUCT_NAME,
       InternalName: APP_EXECUTABLE_NAME,
@@ -208,6 +226,11 @@ try {
     ? path.join(expectedPackageRoot, `${APP_EXECUTABLE_NAME}.app`, 'Contents', 'Resources')
     : path.join(expectedPackageRoot, 'resources');
   await assertCleanAppBundle(resourcesRoot);
+  const packagedPythonRoot = path.join(resourcesRoot, 'lute-runtime', 'python');
+  const packagedPythonCheck = verifyPortablePythonRuntime(packagedPythonRoot, { expectedLuteVersion: APP_VERSION });
+  process.stdout.write(
+    `[nimi-app] Verified packaged portable Python: ${packagedPythonCheck.python} (LUTE ${packagedPythonCheck.lute}, Flask ${packagedPythonCheck.flask}, Waitress ${packagedPythonCheck.waitress}, SQLite ${packagedPythonCheck.sqlite})\n`,
+  );
   packageCompleted = true;
   process.stdout.write(`[nimi-app] Electron production package: ${expectedPackageRoot}\n`);
 } finally {
