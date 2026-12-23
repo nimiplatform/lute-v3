@@ -116,12 +116,13 @@ export function resolveStagedRuntimePaths(root = appRoot) {
   };
 }
 
-function readAppVersion() {
-  const pkg = JSON.parse(readFileSync(path.join(appRoot, 'package.json'), 'utf8'));
-  if (typeof pkg.version !== 'string' || !pkg.version.trim()) {
-    throw new Error('package.json is missing a valid version string.');
+export function readUpstreamLuteVersion() {
+  const initSource = readFileSync(path.join(appRoot, 'lute', '__init__.py'), 'utf8');
+  const match = /^__version__\s*=\s*["']([^"']+)["']/mu.exec(initSource);
+  if (!match || !match[1].trim()) {
+    throw new Error('lute/__init__.py is missing a valid __version__ string.');
   }
-  return pkg.version.trim();
+  return match[1].trim();
 }
 
 function runChecked(command, args, options = {}) {
@@ -417,7 +418,7 @@ export function verifyPortablePythonRuntime(pythonRoot, options = {}) {
     }
   }
 
-  const expectedVersion = options.expectedLuteVersion || readAppVersion();
+  const expectedVersion = options.expectedLuteVersion || readUpstreamLuteVersion();
   const forbiddenRoots = [appRoot, os.homedir()].filter(Boolean);
   const pthFilesChecked = [];
 
@@ -611,11 +612,11 @@ function readExistingManifest() {
 export async function ensureLuteRuntimePrepared(options = {}) {
   const forceRebuild = options.force === true || process.env.LUTE_REBUILD_RUNTIME === '1';
   const spec = getPinnedPythonSpec();
-  const appVersion = readAppVersion();
+  const luteVersion = readUpstreamLuteVersion();
 
   ensureLanguageDefsSubmodule();
 
-  const expectedFingerprint = computeRuntimeFingerprint(spec, appVersion);
+  const expectedFingerprint = computeRuntimeFingerprint(spec, luteVersion);
   const existingManifest = readExistingManifest();
   if (
     !forceRebuild
@@ -623,7 +624,7 @@ export async function ensureLuteRuntimePrepared(options = {}) {
     && existsSync(resolvePortablePythonExecutable(stagedPythonDir))
   ) {
     try {
-      const verified = verifyPortablePythonRuntime(stagedPythonDir, { expectedLuteVersion: appVersion });
+      const verified = verifyPortablePythonRuntime(stagedPythonDir, { expectedLuteVersion: luteVersion });
       process.stdout.write(
         `[lute-runtime] Verified portable runtime: Python ${verified.python}, LUTE ${verified.lute}, Flask ${verified.flask}, Waitress ${verified.waitress}, SQLite ${verified.sqlite}\n`,
       );
@@ -672,7 +673,7 @@ export async function ensureLuteRuntimePrepared(options = {}) {
       { cwd: appRoot, env: installEnv },
     );
 
-    process.stdout.write(`[lute-runtime] Installing non-editable local LUTE ${appVersion} wheel into portable runtime...\n`);
+    process.stdout.write(`[lute-runtime] Installing non-editable local LUTE ${luteVersion} wheel into portable runtime...\n`);
     runChecked(
       stagingPythonExe,
       [
@@ -696,13 +697,13 @@ export async function ensureLuteRuntimePrepared(options = {}) {
     prunePortablePythonTree(stagingPythonRoot);
 
     process.stdout.write('[lute-runtime] Verifying staged portable Python runtime in scrubbed environment...\n');
-    const stagingVerified = verifyPortablePythonRuntime(stagingPythonRoot, { expectedLuteVersion: appVersion });
+    const stagingVerified = verifyPortablePythonRuntime(stagingPythonRoot, { expectedLuteVersion: luteVersion });
 
     rmSync(stagedPythonDir, { recursive: true, force: true });
     renameSync(stagingPythonRoot, stagedPythonDir);
 
     // Re-verify after relocation to final staged directory to prove relocatability.
-    const verified = verifyPortablePythonRuntime(stagedPythonDir, { expectedLuteVersion: appVersion });
+    const verified = verifyPortablePythonRuntime(stagedPythonDir, { expectedLuteVersion: luteVersion });
 
     writeFileSync(
       runtimeManifestPath,

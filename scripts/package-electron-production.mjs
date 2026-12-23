@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from '@electron/packager';
 import { prepareElectronIcons } from './app-icons.mjs';
-import { resolveStagedRuntimePaths, verifyPortablePythonRuntime } from './prepare-lute-runtime.mjs';
+import { readUpstreamLuteVersion, resolveStagedRuntimePaths, verifyPortablePythonRuntime } from './prepare-lute-runtime.mjs';
 import { build } from 'esbuild';
 
 const APP_EXECUTABLE_NAME = 'lute-v3-nimi-shell';
@@ -227,7 +227,9 @@ try {
     : path.join(expectedPackageRoot, 'resources');
   await assertCleanAppBundle(resourcesRoot);
   const packagedPythonRoot = path.join(resourcesRoot, 'lute-runtime', 'python');
-  const packagedPythonCheck = verifyPortablePythonRuntime(packagedPythonRoot, { expectedLuteVersion: APP_VERSION });
+  const packagedPythonCheck = verifyPortablePythonRuntime(packagedPythonRoot, {
+    expectedLuteVersion: readUpstreamLuteVersion(),
+  });
   process.stdout.write(
     `[nimi-app] Verified packaged portable Python: ${packagedPythonCheck.python} (LUTE ${packagedPythonCheck.lute}, Flask ${packagedPythonCheck.flask}, Waitress ${packagedPythonCheck.waitress}, SQLite ${packagedPythonCheck.sqlite})\n`,
   );

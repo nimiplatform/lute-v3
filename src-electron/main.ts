@@ -65,7 +65,7 @@ if (process.platform === 'win32') {
 }
 
 const chromeHost = createNimiElectronAppChromeHost({
-  metadata: { name: 'LUTE v3', version: '3.10.3' },
+  metadata: { name: 'LUTE v3', version: '3.10.4' },
   allowedRendererUrls,
   app,
   titleBarStyle: 'native',

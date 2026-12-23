@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +26,14 @@ import {
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(testDir, '..', '..');
+
+function canonicalPath(targetPath: string): string {
+  try {
+    return realpathSync.native(targetPath);
+  } catch {
+    return path.resolve(targetPath);
+  }
+}
 
 function isPidAlive(pid: number): boolean {
   try {
@@ -77,7 +85,7 @@ describe('Real Upstream LUTE v3 Python + SQLite + Waitress Engine & Vocabulary C
     expect(report.python).toMatch(/^3\.12\./u);
     expect(report.lute).toBe('3.10.3');
     expect(report.language_count).toBeGreaterThanOrEqual(5);
-    expect(path.resolve(report.lute_file).toLowerCase().startsWith(path.resolve(pythonDir).toLowerCase())).toBe(true);
+    expect(canonicalPath(report.lute_file).toLowerCase().startsWith(canonicalPath(pythonDir).toLowerCase())).toBe(true);
 
     // Relocate the entire portable Python tree outside the repo and verify scrubbed-env Lute SQLite init + reopen
     const relocatedBase = await mkdtemp(path.join(os.tmpdir(), 'lute-v3-relocated-runtime-'));
@@ -88,7 +96,7 @@ describe('Real Upstream LUTE v3 Python + SQLite + Waitress Engine & Vocabulary C
       expect(relocatedReport.ok).toBe(true);
       expect(relocatedReport.lute).toBe('3.10.3');
       expect(
-        path.resolve(relocatedReport.lute_file).toLowerCase().startsWith(path.resolve(relocatedPythonDir).toLowerCase()),
+        canonicalPath(relocatedReport.lute_file).toLowerCase().startsWith(canonicalPath(relocatedPythonDir).toLowerCase()),
       ).toBe(true);
     } finally {
       await rm(relocatedBase, { recursive: true, force: true }).catch(() => undefined);
@@ -146,7 +154,7 @@ describe('Real Upstream LUTE v3 Python + SQLite + Waitress Engine & Vocabulary C
 
   it('starts real upstream LUTE v3 against isolated DATAPATH, rejects missing host key, and serves real HTML UI', async () => {
     expect(existsSync(dbPath)).toBe(true);
-    expect(path.resolve(dbPath).toLowerCase().startsWith(path.resolve(tempUserDataDir).toLowerCase())).toBe(true);
+    expect(canonicalPath(dbPath).toLowerCase().startsWith(canonicalPath(tempUserDataDir).toLowerCase())).toBe(true);
 
     // Loopback port must fail closed without host key
     const unauthorized = await fetch(`http://127.0.0.1:${readyPort}/_nimi_api/health`);
