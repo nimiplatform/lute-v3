@@ -37,6 +37,6 @@ LUTE v3（Learning Using Texts）是一款基于分级阅读与语境习得的�
 
 ## 帮助与上游项目
 
-- Nimi 适配仓库与问题反馈：https://github.com/nimiplatform/lute-v3/issues
+- [Nimi 适配仓库](https://github.com/nimiplatform/lute-v3) · [反馈问题](https://github.com/nimiplatform/nimi/issues)
 - 上游 LUTE v3 项目（MIT 许可）：https://github.com/LuteOrg/lute-v3
 - LUTE v3 官方手册：https://luteorg.github.io/lute-manual/

@@ -11,7 +11,7 @@
     "url": "git+https://github.com/nimiplatform/lute-v3.git"
   },
   "bugs": {
-    "url": "https://github.com/nimiplatform/lute-v3/issues"
+    "url": "https://github.com/nimiplatform/nimi/issues"
   },
   "packageManager": "pnpm@10.34.9",
   "engines": {

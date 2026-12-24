@@ -37,6 +37,6 @@ LUTE v3 registers the `io.github.nimiplatform.lute-v3.vocabulary.v1` integration
 
 ## Help & Upstream Project
 
-- LUTE v3 Nimi adaptation & issue tracker: https://github.com/nimiplatform/lute-v3/issues
+- [Nimi fork](https://github.com/nimiplatform/lute-v3) · [Report an issue](https://github.com/nimiplatform/nimi/issues)
 - Upstream LUTE v3 project (MIT): https://github.com/LuteOrg/lute-v3
 - LUTE v3 manual: https://luteorg.github.io/lute-manual/
